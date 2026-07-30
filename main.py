@@ -22,6 +22,31 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/")
-def read_root():
-    return {"hello": "World"}
+@app.post("/predict")
+async def predict(file: UploadFile = File(...), conf: float = 0.25):
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="File must be an image")
+
+    contents = await file.read()
+
+    try:
+        image = Image.open(io.BytesIO(contents)).convert("RGB")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid image")
+
+    results = model.predict(image, conf=conf, stream=False)
+    result = results[0] # type: ignore
+
+    detections = []
+    for box in result.boxes: # type: ignore
+        x1, y1, x2, y2 = box.xyxy[0].tolist()
+        detections.append(
+            {
+                "class_id": int(box.cls[0]),
+                "class_name": model.names[int(box.cls[0])],
+                "confidence": float(box.conf[0]),
+                "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+            }
+        )
+
+    return JSONResponse({"detections": detections, "count": len(detections)})
